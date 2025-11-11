@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from 'react';
 import { Bot, User } from 'lucide-react';
-import { useTypewriter } from '@/hooks/use-typewriter';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import { type ChatMessage } from '@/lib/definitions';
@@ -26,6 +25,7 @@ function ParsedMessage({ content }: { content: string }) {
           // This is a code block
           return <CodeBlock key={index} code={part.trim()} />;
         } else {
+          // Render regular text, preserving line breaks
           return part.split('\n').map((line, lineIndex) => (
             <p key={`${index}-${lineIndex}`} className="mb-2 last:mb-0">{line}</p>
           ));
@@ -37,19 +37,12 @@ function ParsedMessage({ content }: { content: string }) {
 
 export function ChatMessages({ messages }: { messages: ChatMessage[] }) {
   const scrollAreaRef = useRef<HTMLDivElement>(null);
-  const lastMessage = messages[messages.length - 1];
-  const isLastMessageAssistant = lastMessage?.role === 'assistant';
   
-  const displayedAssistantResponse = useTypewriter(
-    isLastMessageAssistant ? lastMessage.content : '',
-    10
-  );
-
   useEffect(() => {
     if (scrollAreaRef.current) {
       scrollAreaRef.current.scrollTop = scrollAreaRef.current.scrollHeight;
     }
-  }, [messages, displayedAssistantResponse]);
+  }, [messages]);
 
   const userAvatar = PlaceHolderImages.find(img => img.id === 'user-avatar');
 
@@ -57,8 +50,6 @@ export function ChatMessages({ messages }: { messages: ChatMessage[] }) {
     <div ref={scrollAreaRef} className="flex-1 overflow-y-auto p-6 space-y-6">
       {messages.map((message, index) => {
         const isAssistant = message.role === 'assistant';
-        const isLastAndStreaming = isLastMessageAssistant && index === messages.length - 1;
-        const displayContent = isLastAndStreaming ? displayedAssistantResponse : message.content;
         
         return (
           <div key={index} className={cn('flex items-start gap-4', isAssistant ? '' : 'justify-end')}>
@@ -71,7 +62,7 @@ export function ChatMessages({ messages }: { messages: ChatMessage[] }) {
               "max-w-xl rounded-lg p-4 text-sm",
               isAssistant ? "bg-secondary" : "bg-primary text-primary-foreground"
             )}>
-              <ParsedMessage content={displayContent} />
+              <ParsedMessage content={message.content} />
             </div>
             {!isAssistant && (
               <Avatar className="h-8 w-8 border">

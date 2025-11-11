@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, type FormEvent, useActionState } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MessageSquare, MessageSquarePlus, Send } from 'lucide-react';
 import { ChatSidebar } from './chat-sidebar';
@@ -12,6 +12,7 @@ import { sendMessage } from '@/app/actions';
 import { useToast } from '@/hooks/use-toast';
 import { type User, type ChatSession, type OllamaModel, type ChatMessage } from '@/lib/definitions';
 import { Card, CardContent } from './ui/card';
+import { readStreamableValue } from 'ai/rsc';
 
 interface ChatUIProps {
   user: User;
@@ -27,45 +28,54 @@ export function ChatUI({ user, chats, models, initialChat }: ChatUIProps) {
 
   const [currentChat, setCurrentChat] = useState(initialChat);
   const [messages, setMessages] = useState<ChatMessage[]>(initialChat?.messages || []);
+  const [input, setInput] = useState('');
+  const [isGenerating, setIsGenerating] = useState(false);
 
   useEffect(() => {
     setCurrentChat(initialChat);
     setMessages(initialChat?.messages || []);
   }, [initialChat]);
   
-  const [formState, formAction] = useActionState(async (prevState: unknown, formData: FormData) => {
-    if (!currentChat) return;
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!currentChat || !input.trim()) return;
 
-    const messageContent = formData.get('message') as string;
-    if (!messageContent.trim()) return;
+    setIsGenerating(true);
+    const optimisticMessage: ChatMessage = { role: 'user', content: input };
+    const currentMessages = [...messages, optimisticMessage];
+    setMessages(currentMessages);
+    setInput('');
 
-    const optimisticMessage: ChatMessage = { role: 'user', content: messageContent };
-    setMessages(prev => [...prev, optimisticMessage]);
-
-    const result = await sendMessage(currentChat.id, formData);
-    if (result?.message) {
-      setMessages(prev => [...prev.slice(0, -1), optimisticMessage, result.message]);
+    try {
+      const { stream } = await sendMessage(currentChat.id, messages, input);
       
-      // Update chat list if it was a new chat
+      let assistantResponse = '';
+      setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
+
+      for await (const delta of readStreamableValue(stream)) {
+        assistantResponse += delta;
+        setMessages(prev => {
+          const newMessages = [...prev];
+          newMessages[newMessages.length - 1] = { role: 'assistant', content: assistantResponse };
+          return newMessages;
+        });
+      }
+      
+      // Refresh chat list if it was a new chat
       const chatId = searchParams.get('chatId');
       if (chatId && !chats.some(c => c.id === chatId)) {
         router.refresh();
       }
-    } else {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'An error occurred.',
-        description: result?.error || 'Could not get a response from the model.',
+        description: 'Could not get a response from the model.',
       });
       setMessages(prev => prev.slice(0, -1)); // remove optimistic message
+    } finally {
+      setIsGenerating(false);
     }
-  }, null);
-
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const formData = new FormData(e.currentTarget);
-    formAction(formData);
-    e.currentTarget.reset();
   };
 
   return (
@@ -90,14 +100,17 @@ export function ChatUI({ user, chats, models, initialChat }: ChatUIProps) {
                   placeholder={`Message ${currentChat.modelName}...`}
                   className="pr-20"
                   rows={2}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
                       (e.target as HTMLTextAreaElement).form?.requestSubmit();
                     }
                   }}
+                  disabled={isGenerating}
                 />
-                <Button type="submit" size="icon" className="absolute right-3 top-1/2 -translate-y-1/2">
+                <Button type="submit" size="icon" className="absolute right-3 top-1/2 -translate-y-1/2" disabled={isGenerating}>
                   <Send className="h-5 w-5" />
                   <span className="sr-only">Send message</span>
                 </Button>

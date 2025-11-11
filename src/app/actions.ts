@@ -5,7 +5,8 @@ import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
 import { addMessageToChat, createChat, getChat, updateChatModel as dbUpdateChatModel } from '@/lib/data';
 import { type OllamaModel } from '@/lib/definitions';
-import { contextAwareChat } from '@/ai/flows/context-aware-chat';
+import { streamChat } from '@/ai/flows/context-aware-chat';
+import { createStreamableValue } from 'ai/rsc';
 
 const OLLAMA_HOST = process.env.OLLAMA_HOST || 'http://localhost:11434';
 
@@ -41,37 +42,41 @@ export async function updateChatModel(chatId: string, modelName: string) {
   revalidatePath('/');
 }
 
-export async function sendMessage(chatId: string, formData: FormData) {
-  const messageContent = formData.get('message') as string;
-  if (!messageContent) return { error: 'Message is required' };
-
+export async function sendMessage(chatId: string, messages: { role: 'user' | 'assistant'; content: string }[], messageContent: string) {
   const session = await getSession();
   if (!session.isLoggedIn) throw new Error('Unauthorized');
 
   const chat = await getChat(chatId, session.userId);
   if (!chat) throw new Error('Chat not found');
 
-  const userMessage = { role: 'user', content: messageContent };
+  const userMessage = { role: 'user' as const, content: messageContent };
   await addMessageToChat(chatId, userMessage);
-
   revalidatePath('/', 'layout');
 
-  try {
-    const aiResponse = await contextAwareChat({
-      message: messageContent,
-      history: chat.messages.map(m => ({ role: m.role, content: m.content })),
-      modelName: chat.modelName,
-    });
-    
-    const assistantMessage = { role: 'assistant' as const, content: aiResponse.response };
-    await addMessageToChat(chatId, assistantMessage);
+  const stream = createStreamableValue('');
 
-    revalidatePath('/', 'layout');
-    return { message: assistantMessage };
+  (async () => {
+    try {
+      const { stream: responseStream, response: responsePromise } = await streamChat({
+        messages: [...messages, userMessage],
+      });
 
-  } catch(error) {
-    console.error(error);
-    const errorMessage = { role: 'assistant' as const, content: 'Sorry, I encountered an error. Please ensure Ollama is running and the selected model is available.' };
-    return { message: errorMessage }
-  }
+      let accumulatedResponse = '';
+      for await (const chunk of responseStream) {
+        accumulatedResponse += chunk;
+        stream.update(chunk);
+      }
+      
+      const assistantMessage = { role: 'assistant' as const, content: accumulatedResponse };
+      await addMessageToChat(chatId, assistantMessage);
+      revalidatePath('/', 'layout');
+
+      stream.done();
+    } catch (error) {
+      console.error(error);
+      stream.done('Sorry, I encountered an error. Please ensure Ollama is running and the selected model is available.');
+    }
+  })();
+  
+  return { stream: stream.value };
 }
