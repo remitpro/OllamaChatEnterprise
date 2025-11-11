@@ -1,9 +1,8 @@
 'use client';
 
-import { useState, useEffect, type FormEvent } from 'react';
+import { useState, useEffect, type FormEvent, useActionState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MessageSquare, MessageSquarePlus, Send } from 'lucide-react';
-import { useFormState } from 'react-dom';
 import { ChatSidebar } from './chat-sidebar';
 import { ModelSelector } from './model-selector';
 import { ChatMessages } from './chat-messages';
@@ -34,7 +33,7 @@ export function ChatUI({ user, chats, models, initialChat }: ChatUIProps) {
     setMessages(initialChat?.messages || []);
   }, [initialChat]);
   
-  const [formState, formAction] = useFormState(async (prevState: unknown, formData: FormData) => {
+  const [formState, formAction] = useActionState(async (prevState: unknown, formData: FormData) => {
     if (!currentChat) return;
 
     const messageContent = formData.get('message') as string;
