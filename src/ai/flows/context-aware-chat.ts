@@ -9,7 +9,7 @@
 
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
-import { Message, Part, Role } from 'genkit/model';
+import {type GenerateRequest} from 'genkit/generate';
 
 const ChatInputSchema = z.object({
   messages: z.array(
@@ -32,8 +32,8 @@ const contextAwareChatFlow = ai.defineFlow(
     outputSchema: z.any(),
   },
   async input => {
-    const history = input.messages?.map(msg => new Message({
-      role: msg.role === 'assistant' ? Role.MODEL : Role.USER,
+    const history: GenerateRequest['history'] = input.messages?.map(msg => ({
+      role: msg.role === 'assistant' ? 'model' : 'user',
       content: [{text: msg.content}]
     })) || [];
     
