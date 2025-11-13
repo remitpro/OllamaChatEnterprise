@@ -15,8 +15,8 @@ const fontCode = Source_Code_Pro({
 });
 
 export const metadata: Metadata = {
-  title: 'OllamaChat Enterprise',
-  description: 'An enterprise-grade frontend for Ollama.',
+  title: 'DBN Assist',
+  description: 'AI Assistant for the Development Bank of Nigeria.',
 };
 
 export default function RootLayout({

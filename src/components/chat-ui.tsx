@@ -122,7 +122,7 @@ export function ChatUI({ user, chats, models, initialChat }: ChatUIProps) {
             <Card className="max-w-md">
               <CardContent className="pt-6">
                 <MessageSquare className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                <h2 className="text-2xl font-bold mb-2">OllamaChat Enterprise</h2>
+                <h2 className="text-2xl font-bold mb-2">DBN Assist</h2>
                 <p className="text-muted-foreground">
                   Select a conversation from the sidebar or start a new one to begin chatting.
                 </p>
