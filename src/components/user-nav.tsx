@@ -12,7 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { signOut } from '@/lib/auth';
+import { signOut } from 'next-auth/react';
 import { type User } from '@/lib/definitions';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 
@@ -26,19 +26,28 @@ export function UserNav({ user }: UserNavProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="relative h-10 w-full justify-start gap-2 px-2">
+        {/* Cast variant to any to satisfy TypeScript until the Button props are typed */}
+        <Button {...({ variant: 'ghost' } as any)} className="relative h-10 w-full justify-start gap-2 px-2">
           <Avatar className="h-8 w-8">
-            {userAvatar && <AvatarImage src={userAvatar.imageUrl} alt={user.name} data-ai-hint={userAvatar.imageHint} />}
+            {userAvatar && (
+              <AvatarImage
+                src={userAvatar.imageUrl}
+                alt={user.name}
+                data-ai-hint={userAvatar.imageHint}
+              />
+            )}
             <AvatarFallback>
               <UserIcon className="h-5 w-5" />
             </AvatarFallback>
           </Avatar>
+
           <div className="flex flex-col space-y-1 text-left">
             <p className="text-sm font-medium leading-none">{user.name}</p>
             <p className="text-xs leading-none text-muted-foreground">{user.email}</p>
           </div>
         </Button>
       </DropdownMenuTrigger>
+
       <DropdownMenuContent className="w-56" align="end" forceMount>
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col space-y-1">
@@ -46,7 +55,9 @@ export function UserNav({ user }: UserNavProps) {
             <p className="text-xs leading-none text-muted-foreground">{user.email}</p>
           </div>
         </DropdownMenuLabel>
+
         <DropdownMenuSeparator />
+
         <DropdownMenuGroup>
           <DropdownMenuItem onSelect={() => signOut()}>
             <LogOut className="mr-2 h-4 w-4" />

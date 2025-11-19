@@ -1,83 +1,190 @@
-import { type ChatMessage, type ChatSession, type User } from './definitions';
-import { unstable_noStore as noStore } from 'next/cache';
+// src/lib/data.ts
+import { prisma } from './prisma';
+import { type ChatMessage, type ChatSession } from './definitions';
 
-// Mock Data
-export const USERS: User[] = [
-  { id: '1', name: 'Admin User', email: 'admin@example.com' },
-];
+/**
+ * Data layer backed by Prisma/Postgres.
+ * Functions mirror previous API used by your server actions.
+ */
 
-let CHATS: ChatSession[] = [
-  {
-    id: '1',
-    userId: '1',
-    title: 'Getting Started with Next.js',
-    modelName: 'llama3',
-    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-    messages: [
-      { role: 'user', content: 'What is Next.js?' },
-      { role: 'assistant', content: 'Next.js is a React framework for building full-stack web applications. It’s used by some of the world’s largest companies.' },
-    ],
-  },
-  {
-    id: '2',
-    userId: '1',
-    title: 'History of the Roman Empire',
-    modelName: 'mistral',
-    createdAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(),
-    messages: [
-       { role: 'user', content: 'Tell me about the Roman Empire.' },
-       { role: 'assistant', content: 'The Roman Empire was one of the most influential civilizations in world history. It began in Rome in 753 BC.' },
-    ],
-  }
-];
-
-// Data Access Functions
+/**
+ * Returns a list of chats (id + title) for the given user, ordered by updatedAt desc.
+ */
 export async function getChats(userId: string): Promise<Pick<ChatSession, 'id' | 'title'>[]> {
-  noStore();
-  return CHATS
-    .filter(chat => chat.userId === userId)
-    .map(({ id, title }) => ({ id, title }))
-    .sort((a, b) => b.id.localeCompare(a.id));
+  const chats = await prisma.chat.findMany({
+    where: { userId },
+    select: { id: true, title: true },
+    orderBy: { updatedAt: 'desc' },
+  });
+
+  // typed parameter to avoid implicit 'any'
+  return chats.map((c: { id: string; title: string }) => ({ id: c.id, title: c.title }));
 }
 
+/**
+ * Returns a single chat with messages (messages ordered ascending).
+ */
 export async function getChat(chatId: string, userId: string): Promise<ChatSession | null> {
-  noStore();
-  const chat = CHATS.find(chat => chat.id === chatId && chat.userId === userId);
-  return chat || null;
+  const chat = await prisma.chat.findFirst({
+    where: { id: chatId, userId },
+    include: { messages: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!chat) return null;
+  return {
+    id: chat.id,
+    userId: chat.userId,
+    modelName: chat.modelName,
+    title: chat.title,
+    createdAt: chat.createdAt.toISOString(),
+    // typed parameter to avoid implicit 'any'
+    messages: chat.messages.map((m: { role: string; content: string }) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+  };
 }
 
+/**
+ * Create a new chat for the user.
+ */
 export async function createChat(userId: string, modelName: string): Promise<ChatSession> {
-  noStore();
-  const newChat: ChatSession = {
-    id: String(CHATS.length + 1),
-    userId,
-    title: 'New Conversation',
-    modelName,
-    createdAt: new Date().toISOString(),
+  const chat = await prisma.chat.create({
+    data: {
+      userId,
+      title: 'New Conversation',
+      modelName,
+    },
+    include: { messages: true },
+  });
+  return {
+    id: chat.id,
+    userId: chat.userId,
+    title: chat.title,
+    modelName: chat.modelName,
+    createdAt: chat.createdAt.toISOString(),
     messages: [],
   };
-  CHATS.push(newChat);
-  return newChat;
 }
 
+/**
+ * Add a message to a chat (final message).
+ *
+ * - Creates the message.
+ * - Updates chat.updatedAt.
+ * - If this is the first persisted user message for the chat, update the chat.title
+ *   atomically in the same transaction (prevents title reverting to "New Conversation").
+ */
 export async function addMessageToChat(chatId: string, message: ChatMessage): Promise<void> {
-  noStore();
-  const chatIndex = CHATS.findIndex(chat => chat.id === chatId);
-  if (chatIndex !== -1) {
-    CHATS[chatIndex].messages.push(message);
+  await prisma.$transaction(async (tx) => {
+    // create the message
+    await tx.message.create({
+      data: {
+        chatId,
+        role: message.role,
+        content: message.content,
+        status: 'done',
+      },
+    });
 
-    // If this is the first user message, set the title
-    if (CHATS[chatIndex].messages.length === 1 && message.role === 'user') {
-      const newTitle = message.content.split(' ').slice(0, 5).join(' ');
-      CHATS[chatIndex].title = newTitle.length < message.content.length ? `${newTitle}...` : newTitle;
+    // update chat.updatedAt
+    await tx.chat.update({
+      where: { id: chatId },
+      data: { updatedAt: new Date() },
+    });
+
+    // If this is a user message, check if it's the first persisted message and update title
+    if (message.role === 'user') {
+      // Count how many user messages exist now (including the one we just created)
+      const userMessageCount = await tx.message.count({
+        where: { chatId, role: 'user' },
+      });
+
+      // If this is the first persisted user message, update the chat title.
+      if (userMessageCount === 1) {
+        // Create a concise title (first 5 words or first 50 chars)
+        const newTitle = message.content
+          .split(/\s+/)
+          .slice(0, 5)
+          .join(' ')
+          .trim();
+
+        const finalTitle = newTitle.length > 0
+          ? (newTitle.length < message.content.length ? `${newTitle}...` : newTitle)
+          : undefined;
+
+        if (finalTitle) {
+          await tx.chat.update({
+            where: { id: chatId },
+            data: { title: finalTitle },
+          });
+        }
+      }
     }
+  });
+}
+
+/**
+ * Update the model for a chat and touch updatedAt.
+ */
+export async function updateChatModel(chatId: string, modelName: string): Promise<void> {
+  await prisma.chat.update({
+    where: { id: chatId },
+    data: { modelName, updatedAt: new Date() },
+  });
+}
+
+/**
+ * Provisional message helpers for streaming durability.
+ * - createProvisionalMessage -> create message with status 'pending'.
+ * - updateMessageContent -> update content (throttle on caller side).
+ * - finalizeMessage -> mark as 'done'.
+ */
+
+export async function createProvisionalMessage(chatId: string): Promise<string> {
+  const msg = await prisma.message.create({
+    data: {
+      chatId,
+      role: 'assistant',
+      content: '',
+      status: 'pending',
+    },
+  });
+  await prisma.chat.update({ where: { id: chatId }, data: { updatedAt: new Date() } });
+  return msg.id;
+}
+
+export async function updateMessageContent(
+  messageId: string,
+  content: string,
+  status: 'pending' | 'done' | 'failed' = 'pending'
+): Promise<void> {
+  await prisma.message.update({
+    where: { id: messageId },
+    data: { content, status },
+  });
+
+  // touch chat.updatedAt so chat ordering reflects activity
+  // (we need the chatId; fetch it from the message)
+  try {
+    const msg = await prisma.message.findUnique({ where: { id: messageId }, select: { chatId: true } });
+    if (msg?.chatId) {
+      await prisma.chat.update({ where: { id: msg.chatId }, data: { updatedAt: new Date() } });
+    }
+  } catch {
+    // non-fatal; avoid crashing the update path if anything goes wrong here
   }
 }
 
-export async function updateChatModel(chatId: string, modelName: string): Promise<void> {
-  noStore();
-  const chatIndex = CHATS.findIndex(chat => chat.id === chatId);
-  if (chatIndex !== -1) {
-    CHATS[chatIndex].modelName = modelName;
+export async function finalizeMessage(messageId: string, finalContent: string): Promise<void> {
+  await prisma.message.update({
+    where: { id: messageId },
+    data: { content: finalContent, status: 'done' },
+  });
+
+  // touch chat.updatedAt
+  try {
+    const msg = await prisma.message.findUnique({ where: { id: messageId }, select: { chatId: true } });
+    if (msg?.chatId) {
+      await prisma.chat.update({ where: { id: msg.chatId }, data: { updatedAt: new Date() } });
+    }
+  } catch {
+    // ignore update errors
   }
 }

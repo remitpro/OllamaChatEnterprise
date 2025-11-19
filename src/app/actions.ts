@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { getSession } from '@/lib/auth';
+import { getSession } from '@/lib/session';
 import { addMessageToChat, createChat, getChat, updateChatModel as dbUpdateChatModel } from '@/lib/data';
 import { type OllamaModel } from '@/lib/definitions';
 import { streamChat } from '@/ai/flows/context-aware-chat';
