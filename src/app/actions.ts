@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { addMessageToChat, createChat, getChat, updateChatModel as dbUpdateChatModel } from '@/lib/data';
 import { type OllamaModel } from '@/lib/definitions';
 import { streamChat } from '@/ai/flows/context-aware-chat';
-import { createStreamableValue } from 'ai/rsc';
+import { createStreamableValue } from '@ai-sdk/rsc';
 
 const OLLAMA_HOST = process.env.OLLAMA_HOST || 'http://localhost:11434';
 

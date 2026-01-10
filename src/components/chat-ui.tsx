@@ -12,7 +12,7 @@ import { sendMessage } from '@/app/actions';
 import { useToast } from '@/hooks/use-toast';
 import { type User, type ChatSession, type OllamaModel, type ChatMessage } from '@/lib/definitions';
 import { Card, CardContent } from './ui/card';
-import { readStreamableValue } from 'ai/rsc';
+import { readStreamableValue } from '@ai-sdk/rsc';
 
 interface ChatUIProps {
   user: User;
