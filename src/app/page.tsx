@@ -1,22 +1,15 @@
 // src/app/page.tsx
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/lib/authOptions';
 import { getChat, getChats } from '@/lib/data';
 import { getOllamaModels } from './actions';
 import { ChatUI } from '@/components/chat-ui';
-import { redirect } from 'next/navigation';
 
 export default async function Home({
   searchParams,
 }: {
   searchParams?: { chatId?: string };
 }) {
-  // Wait for the logged-in session
-  const session = await getServerSession(authOptions);
-  if (!session) return redirect('/login');
-
-  const userId = (session.user as any)?.id;
-  if (!userId) return redirect('/login');
+  // Use a default user ID (no authentication required)
+  const userId = 'default-user';
 
   // Fetch chats and models
   const chats = await getChats(userId);
@@ -59,8 +52,8 @@ export default async function Home({
   // Shape user object for ChatUI
   const sessionUser = {
     id: userId,
-    name: (session.user as any)?.name ?? null,
-    email: (session.user as any)?.email ?? null,
+    name: 'User',
+    email: null,
   };
 
   return (

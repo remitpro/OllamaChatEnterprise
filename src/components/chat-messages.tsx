@@ -7,37 +7,50 @@ import { cn } from '@/lib/utils';
 import { type ChatMessage } from '@/lib/definitions';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 
-function CodeBlock({ code }: { code: string }) {
-  return (
-    <pre className="mt-4 rounded-md bg-secondary p-4">
-      <code className="font-code text-secondary-foreground">{code}</code>
-    </pre>
-  );
-}
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 
 function ParsedMessage({ content }: { content: string }) {
-  const parts = content.split(/```([\s\S]*?)```/g);
+  if (!content) {
+    return <span className="animate-pulse">▍</span>;
+  }
 
   return (
-    <div className="prose prose-sm dark:prose-invert max-w-none">
-      {parts.map((part, index) => {
-        if (index % 2 === 1) {
-          // This is a code block
-          return <CodeBlock key={index} code={part.trim()} />;
-        } else {
-          // Render regular text, preserving line breaks
-          return part.split('\n').map((line, lineIndex) => (
-            <p key={`${index}-${lineIndex}`} className="mb-2 last:mb-0">{line}</p>
-          ));
-        }
-      })}
+    <div className="prose prose-sm dark:prose-invert max-w-none break-words">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          code({ node, inline, className, children, ...props }: any) {
+            const match = /language-(\w+)/.exec(className || '');
+            return !inline && match ? (
+              <SyntaxHighlighter
+                {...props}
+                style={oneDark}
+                language={match[1]}
+                PreTag="div"
+                className="rounded-md"
+              >
+                {String(children).replace(/\n$/, '')}
+              </SyntaxHighlighter>
+            ) : (
+              <code {...props} className={cn("bg-muted px-1.5 py-0.5 rounded font-mono text-sm", className)}>
+                {children}
+              </code>
+            );
+          }
+        }}
+      >
+        {content}
+      </ReactMarkdown>
     </div>
   );
 }
 
 export function ChatMessages({ messages }: { messages: ChatMessage[] }) {
   const scrollAreaRef = useRef<HTMLDivElement>(null);
-  
+
   useEffect(() => {
     if (scrollAreaRef.current) {
       scrollAreaRef.current.scrollTop = scrollAreaRef.current.scrollHeight;
@@ -47,32 +60,42 @@ export function ChatMessages({ messages }: { messages: ChatMessage[] }) {
   const userAvatar = PlaceHolderImages.find(img => img.id === 'user-avatar');
 
   return (
-    <div ref={scrollAreaRef} className="flex-1 overflow-y-auto p-6 space-y-6">
-      {messages.map((message, index) => {
-        const isAssistant = message.role === 'assistant';
-        
-        return (
-          <div key={index} className={cn('flex items-start gap-4', isAssistant ? '' : 'justify-end')}>
-            {isAssistant && (
-              <Avatar className="h-8 w-8 border">
-                <AvatarFallback><Bot className="h-5 w-5" /></AvatarFallback>
-              </Avatar>
-            )}
-            <div className={cn(
-              "max-w-xl rounded-lg p-4 text-sm",
-              isAssistant ? "bg-secondary" : "bg-primary text-primary-foreground"
-            )}>
-              <ParsedMessage content={message.content} />
+    <div ref={scrollAreaRef} className="h-full overflow-y-auto p-4 md:p-8">
+      <div className="max-w-3xl mx-auto space-y-8">
+        {messages.map((message, index) => {
+          const isAssistant = message.role === 'assistant';
+
+          return (
+            <div key={index} className={cn('flex gap-4', isAssistant ? 'justify-start' : 'justify-end')}>
+              {isAssistant && (
+                <Avatar className="h-8 w-8 border shrink-0 mt-1">
+                  <AvatarFallback className="bg-primary/10 text-primary">AI</AvatarFallback>
+                </Avatar>
+              )}
+
+              <div className={cn(
+                "relative max-w-[85%] px-5 py-3.5 shadow-sm",
+                isAssistant
+                  ? "bg-card border rounded-2xl rounded-tl-sm text-foreground"
+                  : "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm"
+              )}>
+                <ParsedMessage content={message.content} />
+              </div>
+
+              {!isAssistant && (
+                <Avatar className="h-8 w-8 border shrink-0 mt-1">
+                  {userAvatar
+                    ? <AvatarImage src={userAvatar.imageUrl} alt="User" />
+                    : <AvatarFallback>U</AvatarFallback>
+                  }
+                </Avatar>
+              )}
             </div>
-            {!isAssistant && (
-              <Avatar className="h-8 w-8 border">
-                {userAvatar && <AvatarImage src={userAvatar.imageUrl} alt="User avatar" data-ai-hint={userAvatar.imageHint} />}
-                <AvatarFallback><User className="h-5 w-5" /></AvatarFallback>
-              </Avatar>
-            )}
-          </div>
-        );
-      })}
+          );
+        })}
+        {/* Spacer for scrolling */}
+        <div className="h-4" />
+      </div>
     </div>
   );
 }

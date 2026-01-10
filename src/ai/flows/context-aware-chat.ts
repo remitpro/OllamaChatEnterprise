@@ -9,7 +9,7 @@
 
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
-import {type GenerateRequest} from 'genkit/generate';
+
 
 const ChatInputSchema = z.object({
   messages: z.array(
@@ -18,6 +18,7 @@ const ChatInputSchema = z.object({
       content: z.string().describe('The content of the message.'),
     })
   ).optional().describe('The conversation history.'),
+  model: z.string().optional().describe('The model to use for generation.'),
 });
 export type ChatInput = z.infer<typeof ChatInputSchema>;
 
@@ -32,15 +33,14 @@ const contextAwareChatFlow = ai.defineFlow(
     outputSchema: z.any(),
   },
   async input => {
-    const history: GenerateRequest['history'] = input.messages?.map(msg => ({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      content: [{text: msg.content}]
+    const messages = input.messages?.map(msg => ({
+      role: msg.role === 'assistant' ? 'model' as const : 'user' as const,
+      content: [{ text: msg.content }]
     })) || [];
-    
-    return ai.generate({
-      history,
-      prompt: '', // The prompt is implicitly the last user message in history
-      stream: true,
+
+    return ai.generateStream({
+      model: input.model ? `ollama/${input.model}` : undefined,
+      messages, // Unified messages (history + prompt)
     });
   }
 );
